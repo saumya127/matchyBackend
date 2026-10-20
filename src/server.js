@@ -7,11 +7,14 @@ import { connectDatabase } from "./config/database.js";
 import { configurePassport } from "./config/passport.js";
 import healthRoutes from "./routes/health.routes.js";
 import authRoutes from "./routes/auth.routes.js";
+import llmRoutes from "./routes/llm.routes.js";
+import resumeRoutes from "./routes/resume.routes.js";
+import jobsRoutes from "./routes/jobs.routes.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(cors({
   origin: (origin, callback) => {
@@ -27,6 +30,9 @@ app.use(passport.initialize());
 configurePassport();
 app.use("/health", healthRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/llm", llmRoutes);
+app.use("/api/resumes", resumeRoutes);
+app.use("/api/jobs", jobsRoutes);
 
 export async function startServer() {
   await connectDatabase();

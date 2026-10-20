@@ -38,6 +38,30 @@ const userSchema = new mongoose.Schema(
       sparse: true,
       unique: true,
     },
+    llmCredentials: {
+      type: [
+        {
+          provider: {
+            type: String,
+            enum: ["openai", "anthropic", "google", "xai"],
+            required: true,
+          },
+          encryptedApiKey: {
+            type: String,
+            required: true,
+          },
+          model: {
+            type: String,
+            trim: true,
+          },
+          updatedAt: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true },
 );
@@ -48,6 +72,7 @@ userSchema.methods.toPublicJSON = function toPublicJSON() {
     email: this.email,
     name: this.name,
     providers: this.providers,
+    llmProviders: (this.llmCredentials || []).map((credential) => credential.provider),
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

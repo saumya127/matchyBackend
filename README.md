@@ -50,7 +50,9 @@ perform email ownership verification.
 
 Resume previews are compiled on the backend with Tectonic:
 
-- Install Tectonic and make `tectonic` available on `PATH`, or set `TECTONIC_BIN`.
+- On Linux, `npm install` downloads Tectonic into `bin/` (`scripts/install-tectonic.js`) and the backend uses it. Set `TECTONIC_SKIP_DOWNLOAD=true` to skip this.
+- Elsewhere (e.g. macOS), install Tectonic and make `tectonic` available on `PATH`, or set `TECTONIC_BIN`.
+- `TECTONIC_BIN` always wins, so do not copy a local path such as `/opt/homebrew/bin/tectonic` to a deployed host.
 - `POST /api/resumes/compile` with `{ "latex": "..." }` returns a PDF.
 - `LATEX_COMPILE_TIMEOUT_MS` controls the compile timeout and defaults to 60 seconds.
 - Compilation runs with `--untrusted` in a temporary directory.

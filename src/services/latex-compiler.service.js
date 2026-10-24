@@ -1,16 +1,25 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_SOURCE_BYTES = 200 * 1024;
+// Downloaded by scripts/install-tectonic.js on Linux hosts.
+const BUNDLED_TECTONIC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "tectonic");
+
+function getDefaultExecutable() {
+  if (process.env.TECTONIC_BIN) return process.env.TECTONIC_BIN;
+  return existsSync(BUNDLED_TECTONIC) ? BUNDLED_TECTONIC : "tectonic";
+}
 
 export class LatexCompiler {
   constructor({
-    executable = process.env.TECTONIC_BIN || "tectonic",
+    executable = getDefaultExecutable(),
     timeoutMs = Number(process.env.LATEX_COMPILE_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
   } = {}) {
     this.executable = executable;

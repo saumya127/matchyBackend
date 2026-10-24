@@ -13,6 +13,13 @@ function getSyncIntervalMinutes() {
     : DEFAULT_SYNC_INTERVAL_MINUTES;
 }
 
+// artha.link is only polled when FROM_ARTHA=true.
+function getDefaultSources() {
+  const sources = [new DebugWithShubhamJobSource()];
+  if (process.env.FROM_ARTHA === "true") sources.push(new ArthaJobSource());
+  return sources;
+}
+
 function logResult(result) {
   if (result.error) {
     console.error(`Job sync [${result.source}] stopped after ${result.received} jobs:`, result.error);
@@ -22,7 +29,7 @@ function logResult(result) {
 }
 
 export class JobSyncService {
-  constructor({ repository = new JobRepository(), sources = [new DebugWithShubhamJobSource(), new ArthaJobSource()] } = {}) {
+  constructor({ repository = new JobRepository(), sources = getDefaultSources() } = {}) {
     this.repository = repository;
     this.sources = sources;
     this.runningSync = null;

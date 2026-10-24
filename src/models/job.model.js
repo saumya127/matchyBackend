@@ -72,12 +72,15 @@ const jobSchema = new mongoose.Schema(
       required: true,
     },
     sources: [jobSourceSchema],
+    // Fields of work, such as "developer" or "legal". A source tags its jobs, and tags from every source are kept.
+    categories: [String],
   },
   { timestamps: true },
 );
 
 jobSchema.index({ postedAt: -1, _id: -1 });
 jobSchema.index({ jobType: 1, postedAt: -1 });
+jobSchema.index({ categories: 1, postedAt: -1 });
 
 jobSchema.methods.toPublicJSON = function toPublicJSON() {
   return {
@@ -94,6 +97,7 @@ jobSchema.methods.toPublicJSON = function toPublicJSON() {
     description: this.description ?? null,
     postedAt: this.postedAt,
     sources: [...new Set((this.sources || []).map((source) => source.name))],
+    categories: this.categories ?? [],
     createdAt: this.createdAt,
   };
 };

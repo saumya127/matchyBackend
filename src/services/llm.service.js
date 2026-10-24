@@ -1,5 +1,5 @@
 import { decryptApiKey } from "./llm-credentials.service.js";
-import { getLlmProvider } from "../config/llm.js";
+import { getLlmProvider, normalizeLlmModel } from "../config/llm.js";
 import { LLM_SYSTEM_PROMPT } from "../config/constants.js";
 
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -26,16 +26,15 @@ export class GenericLlmClient {
   constructor(provider, apiKey, model) {
     this.provider = getLlmProvider(provider);
     this.apiKey = apiKey;
-    this.model = model || this.provider.defaultModel;
+    this.model = normalizeLlmModel(this.provider.id, model || this.provider.defaultModel);
   }
 
-  async complete(messages) {
+  async complete(messages, { jsonMode = false } = {}) {
     const normalizedMessages = validateMessages(messages);
-    const injectedMessages = [
-      { role: "system", content: LLM_SYSTEM_PROMPT },
-      ...normalizedMessages,
-    ];
-    const request = this.buildRequest(injectedMessages);
+    const injectedMessages = normalizedMessages.some((message) => message.role === "system")
+      ? normalizedMessages
+      : [{ role: "system", content: LLM_SYSTEM_PROMPT }, ...normalizedMessages];
+    const request = this.buildRequest(injectedMessages, { jsonMode });
     const response = await fetch(request.url, { ...request.options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -46,7 +45,7 @@ export class GenericLlmClient {
     return { provider: this.provider.id, model: this.model, content: extractContent(this.provider.id, body), raw: body };
   }
 
-  buildRequest(messages) {
+  buildRequest(messages, { jsonMode = false } = {}) {
     if (this.provider.id === "anthropic") {
       const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n");
       return {
@@ -54,7 +53,12 @@ export class GenericLlmClient {
         options: {
           method: "POST",
           headers: { "content-type": "application/json", "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" },
-          body: JSON.stringify({ model: this.model, max_tokens: 4096, system, messages: messages.filter((message) => message.role !== "system") }),
+          body: JSON.stringify({
+            model: this.model,
+            max_tokens: 4096,
+            system,
+            messages: messages.filter((message) => message.role !== "system"),
+          }),
         },
       };
     }
@@ -66,7 +70,15 @@ export class GenericLlmClient {
       const system = messages.filter((message) => message.role === "system").map((message) => ({ text: message.content }));
       return {
         url: `${this.provider.endpoint}/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
-        options: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(system.length ? { systemInstruction: { parts: system } } : {}), contents }) },
+        options: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ...(system.length ? { systemInstruction: { parts: system } } : {}),
+            contents,
+            ...(jsonMode ? { generationConfig: { responseMimeType: "application/json" } } : {}),
+          }),
+        },
       };
     }
     return {
@@ -74,7 +86,7 @@ export class GenericLlmClient {
       options: {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
-        body: JSON.stringify({ model: this.model, messages }),
+        body: JSON.stringify({ model: this.model, messages, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }),
       },
     };
   }

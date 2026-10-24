@@ -11,7 +11,7 @@ export const LLM_PROVIDERS = Object.freeze({
   },
   google: {
     label: "Google",
-    defaultModel: "gemini-2.0-flash",
+    defaultModel: "gemini-3.1-pro-preview",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
   },
   xai: {
@@ -20,6 +20,11 @@ export const LLM_PROVIDERS = Object.freeze({
     endpoint: "https://api.x.ai/v1/chat/completions",
   },
 });
+
+export function normalizeLlmModel(provider, model) {
+  if (provider === "google" && model === "gemini-2.5-pro") return "gemini-3.1-pro-preview";
+  return model;
+}
 
 export function getLlmProvider(provider) {
   const normalized = typeof provider === "string" ? provider.trim().toLowerCase() : "";

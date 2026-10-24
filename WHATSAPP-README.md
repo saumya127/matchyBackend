@@ -4,7 +4,7 @@ This document explains how Matchy reads job posts from the WhatsApp channels you
 
 ## The idea
 
-1. `npm run whatsapp` starts a small listener next to the backend.
+1. A small listener runs either on its own (`npm run whatsapp`) or inside the backend (`WHATSAPP_ENABLED=true`).
 2. The listener links to your WhatsApp the same way WhatsApp Web does, as a "linked device".
 3. When one of your chosen channels posts something, the listener:
    - skips posts that do not look like jobs (no job words, or no link or email to apply),
@@ -44,7 +44,22 @@ This document explains how Matchy reads job posts from the WhatsApp channels you
 
 5. **Keep it running.** New jobs appear on the dashboard as posts arrive. Reload the page to see them.
 
-The login is saved in `backend/.whatsapp-auth/`, so you only scan once. Anyone with that folder can read your WhatsApp, so treat it like a password. It is in `.gitignore` and must never be committed.
+The login is saved in MongoDB, in the `whatsappauth` collection, so you only link once, even when the server restarts. Anyone who can read that collection can read your WhatsApp, so keep the database password private.
+
+Because the login lives in the database, you can link once from your computer and the deployed backend uses the same login. See [Run it on Render](#run-it-on-render).
+
+## Run it on Render
+
+Render's free plan runs one process and wipes its disk on every restart. So the listener runs inside the backend, and the login is kept in MongoDB.
+
+1. Link your phone once from your computer, against the **same** database as Render:
+   - In `backend/.env`, set `MONGODB_URI` to the Render database, and `LLM_CREDENTIAL_ENCRYPTION_KEY` to the same value as on Render.
+   - Run `npm run whatsapp` and scan the QR code.
+   - When it says `connected`, stop it with Ctrl+C.
+2. On Render, set `WHATSAPP_ENABLED=true`, along with `WHATSAPP_CHANNELS` and the other settings below. Then redeploy.
+3. The Render logs should show `WhatsApp: connected as ...`.
+
+Run only one listener per login. If you start `npm run whatsapp` while Render is running, WhatsApp disconnects one of them.
 
 ## Settings
 
@@ -55,7 +70,7 @@ The login is saved in `backend/.whatsapp-auth/`, so you only scan once. Anyone w
 | `WHATSAPP_LLM_PROVIDER` | `openai`, `anthropic`, `google`, or `xai`, if that account has more than one key. |
 | `WHATSAPP_LLM_MODEL` | A model to use instead of the one saved with the key, for example a cheap "flash" model. |
 | `WHATSAPP_PAIRING_NUMBER` | Link with an 8-character code instead of the QR code. |
-| `WHATSAPP_AUTH_DIR` | Where the login is saved. The default is `backend/.whatsapp-auth`. |
+| `WHATSAPP_ENABLED` | `true` runs the listener inside the backend (`npm start`). Leave it unset when you use `npm run whatsapp`. |
 
 ## What is saved
 
@@ -93,7 +108,7 @@ The login is saved in `backend/.whatsapp-auth/`, so you only scan once. Anyone w
 
 | Message | What to do |
 | --- | --- |
-| `WhatsApp logged this device out` | Delete `backend/.whatsapp-auth` and run `npm run whatsapp` again to link it. |
+| `WhatsApp logged this device out` | The saved login is removed on its own. Run `npm run whatsapp` (or restart the backend) and link again. |
 | `Another listener connected with the same WhatsApp login` | Run only one listener at a time. |
 | `you don't follow "..."` | Follow the channel in WhatsApp. Posts only arrive from channels you follow. |
 | `skipped a post from "..."` | That channel is not in `WHATSAPP_CHANNELS`. Add the ID the message shows. |

@@ -5,10 +5,11 @@ export class JobsService {
     this.repository = repository;
   }
 
-  async list({ page = 1, limit = 10, jobType, source } = {}) {
+  async list({ page = 1, limit = 10, jobType, source, category } = {}) {
     const filter = {};
     if (jobType) filter.jobType = jobType;
     if (source) filter["sources.name"] = source;
+    if (category) filter.categories = category;
 
     const [jobs, total] = await Promise.all([
       this.repository.list(filter, { skip: (page - 1) * limit, limit }),
@@ -21,5 +22,9 @@ export class JobsService {
       total,
       hasNextPage: page * limit < total,
     };
+  }
+
+  async listCategories() {
+    return { categories: await this.repository.listCategories() };
   }
 }

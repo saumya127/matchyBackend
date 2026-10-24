@@ -15,6 +15,7 @@ router.get("/providers", listLlmProviders);
 router.post("/providers/:provider/models", getProviderModels);
 router.put("/credentials/:provider", saveLlmCredential);
 router.delete("/credentials/:provider", deleteLlmCredential);
+router.delete("/credentials/:provider/:credentialId", deleteLlmCredential);
 router.post("/chat", callLlm);
 
 export default router;

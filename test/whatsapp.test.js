@@ -19,6 +19,8 @@ import {
   WhatsAppJobExtractor,
 } from "../src/services/whatsapp-job-extractor.service.js";
 import { WhatsAppPostService } from "../src/services/whatsapp-post.service.js";
+import { WhatsAppAuth } from "../src/models/whatsapp-auth.model.js";
+import { clearMongoAuthState, useMongoAuthState } from "../src/services/whatsapp-auth-state.service.js";
 
 process.env.LLM_CREDENTIAL_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
@@ -345,4 +347,31 @@ test("loadLlmClient uses the LLM key saved in Matchy", async () => {
   await User.create({ email: "other@example.com", name: "Other", providers: ["email"], llmCredentials: [{ provider: "google", encryptedApiKey: encryptApiKey("google-key-1234") }] });
   assert.match((await loadLlmClient(options())).reason, /set WHATSAPP_LLM_EMAIL/);
   assert.equal((await loadLlmClient(options({ email: "Other@Example.com" }))).client.provider.id, "google");
+});
+
+test("the WhatsApp login is kept in MongoDB and survives a restart", async () => {
+  await WhatsAppAuth.deleteMany({});
+  const first = await useMongoAuthState();
+  first.state.creds.registered = true;
+  await first.saveCreds();
+  await first.state.keys.set({
+    "pre-key": { 1: { public: Buffer.from([1, 2, 3]), private: Buffer.from([4, 5, 6]) }, 2: null },
+    session: { "123@s.whatsapp.net": Buffer.from("session") },
+  });
+
+  // A new process reads the same login back, Buffers included.
+  const second = await useMongoAuthState();
+  assert.equal(second.state.creds.registered, true);
+  assert.deepEqual(second.state.creds.noiseKey.public, first.state.creds.noiseKey.public);
+  const keys = await second.state.keys.get("pre-key", ["1", "2"]);
+  assert.ok(Buffer.isBuffer(keys["1"].public));
+  assert.deepEqual([...keys["1"].private], [4, 5, 6]);
+  assert.equal(keys["2"], null);
+
+  await second.state.keys.set({ "pre-key": { 1: null } });
+  assert.equal((await second.state.keys.get("pre-key", ["1"]))["1"], null);
+
+  await clearMongoAuthState();
+  assert.equal(await WhatsAppAuth.countDocuments(), 0);
+  assert.equal((await useMongoAuthState()).state.creds.registered, false);
 });

@@ -41,6 +41,11 @@ const userSchema = new mongoose.Schema(
     llmCredentials: {
       type: [
         {
+          label: {
+            type: String,
+            trim: true,
+            maxlength: 80,
+          },
           provider: {
             type: String,
             enum: ["openai", "anthropic", "google", "xai"],

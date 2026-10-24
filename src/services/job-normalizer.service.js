@@ -8,6 +8,7 @@ const MAX_LENGTHS = Object.freeze({
   experience: 100,
   salary: 100,
   description: 10000,
+  category: 60,
 });
 
 // These query parameters only record where a click came from, so they are ignored when comparing apply URLs.
@@ -50,6 +51,11 @@ function cleanText(value, maxLength) {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const text = String(value).normalize("NFKC").replace(/\s+/g, " ").trim();
   return text ? text.slice(0, maxLength) : null;
+}
+
+function cleanCategories(values) {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values.map((value) => cleanText(value, MAX_LENGTHS.category)?.toLowerCase()).filter(Boolean))];
 }
 
 function cleanDescription(value) {
@@ -186,5 +192,6 @@ export function normalizeJob(input, { source, seenAt = new Date() }) {
     description: cleanDescription(input.description),
     postedAt: postedAt && postedAt < seenAt ? postedAt : seenAt,
     sources: [{ name: source, externalId }],
+    categories: cleanCategories(input.categories),
   };
 }

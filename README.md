@@ -30,6 +30,24 @@ saved without duplicates, and listed.
 See [WHATSAPP-README.md](WHATSAPP-README.md) for reading job posts from WhatsApp
 channels with `npm run whatsapp`.
 
+## Feedback and support
+
+The public frontend includes:
+
+- `/buy-me-a-coffee`, which displays the UPI ID configured by the frontend
+  `VITE_UPI_ID` environment variable.
+- `/report-issue`, a public form that accepts a name, email address, and text
+  description. It does not send OTPs or require email verification.
+
+Issue reports are stored in MongoDB through:
+
+```text
+POST /api/issue-reports
+```
+
+The endpoint validates the required fields and basic email shape, but does not
+perform email ownership verification.
+
 Resume previews are compiled on the backend with Tectonic:
 
 - Install Tectonic and make `tectonic` available on `PATH`, or set `TECTONIC_BIN`.
@@ -39,24 +57,95 @@ Resume previews are compiled on the backend with Tectonic:
 
 ## User-provided LLM credentials
 
-Authenticated users can manage one encrypted API key per supported provider:
+Authenticated users can manage multiple encrypted API keys per supported
+provider. Each saved credential has its own label, model, and credential ID:
 
 - `GET /api/llm/providers`
-- `PUT /api/llm/credentials/:provider` with `{ "apiKey": "...", "model": "..." }`
-- `DELETE /api/llm/credentials/:provider`
+- `PUT /api/llm/credentials/:provider` with `{ "apiKey": "...", "model": "...", "label": "..." }` adds a credential without replacing existing keys.
+- `DELETE /api/llm/credentials/:provider/:credentialId`
 - `POST /api/llm/chat` with `{ "provider": "...", "messages": [...] }`
 
 Supported providers are `openai`, `anthropic`, `google`, and `xai`. All routes
 require the user's access token. API keys are encrypted at rest and are never
 included in the user public response.
 
+`GET /api/llm/providers` returns each provider's `credentials` array with
+masked keys, labels, models, and IDs. Resume tailoring accepts
+`credentialId`, allowing the user to choose exactly which saved API key and
+model should process a resume. Existing users with the earlier one-key-per-
+provider data shape continue to work as the first credential in that array.
+
+The current Google default model is `gemini-3.1-pro-preview`. Existing saved
+credentials that still contain the retired `gemini-2.5-pro` model are
+automatically routed to that replacement when a request is made. Users can
+choose which configured provider/API-key and saved model to use from the
+resume editor's tailoring controls.
+
+### Resume surgical diff suggestions
+
+`POST /api/llm/chat` also supports the resume optimizer flow. The authenticated
+user must have a saved credential for the requested `provider`. Send:
+
+```json
+{
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "jobId": " MongoDB job id ",
+  "resumeContent": "\\resumeItem{Built a React dashboard.}",
+  "fileType": "tex",
+  "manualJobDescription": "Optional pasted job description"
+}
+```
+
+`applyingId` may be used as an alias for `jobId`. The selected job is read from
+the `jobs` collection and its `description` field is used as the job
+description. If the field is empty, the endpoint returns HTTP 200 with
+`requiresManualJD: true` and does not call the LLM. A supplied
+`manualJobDescription` is used immediately and is saved to the selected job
+when its description was empty.
+
+When a description is available, the backend sends the job description and a
+line-numbered copy of the resume to the LLM with a fixed surgical-diff system
+prompt. The LLM must return JSON suggestions containing
+`originalSubstring` and `replacementSubstring`; it must not regenerate the
+resume. The backend verifies each original substring against the raw resume,
+calculates exact zero-based `charRange` offsets and one-based `lineRange`
+values, and rejects replacements with unbalanced unescaped LaTeX braces.
+Invalid or hallucinated suggestions are omitted from the returned `patches`
+array.
+
 ## Jobs
 
 Jobs are collected from sources into the `jobs` collection and served from MongoDB:
 
 - `GET /api/jobs?page=1&limit=10&jobType=internship&source=debugwithshubham` lists saved jobs, newest first.
-- `POST /api/jobs/sync` fetches every source now and returns how many jobs were new or duplicates.
+- Job synchronization is available only through the secret-protected admin route described below.
 
 The backend syncs once when it starts and then every `JOB_SYNC_INTERVAL_MINUTES`
 (default 60, `0` turns automatic syncing off). Both routes require the user's
-access token.
+access token for listing jobs; the admin sync route uses its separate secret.
+
+## Admin job synchronization
+
+Set the same random value in both environments:
+
+```env
+# backend/.env
+ADMIN_SYNC_SECRET=replace-with-a-long-random-admin-sync-secret
+
+# frontend/.env
+VITE_ADMIN_SYNC_SECRET=replace-with-a-long-random-admin-sync-secret
+```
+
+The frontend admin page is:
+
+```text
+/admin/user/<ADMIN_SYNC_SECRET>
+```
+
+For example, with `VITE_ADMIN_SYNC_SECRET=Sanyamso`, open
+`/admin/user/Sanyamso`. Without the configured frontend secret, or with a
+different URL value, the page renders `Not found.` The page contains only the
+sync control and calls `POST /api/admin/jobs/sync`; the backend requires the
+matching `x-admin-sync-secret` header and returns `404` for missing or invalid
+secrets. The public jobs page has no manual sync button.

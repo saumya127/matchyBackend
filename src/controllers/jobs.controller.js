@@ -23,10 +23,20 @@ export async function listJobs(request, response) {
       limit,
       jobType,
       source: queryText(request.query.source),
+      category: queryText(request.query.category)?.toLowerCase(),
     }));
   } catch (error) {
     console.error("Jobs request failed:", error);
     return response.status(500).json({ error: "Unable to load jobs right now." });
+  }
+}
+
+export async function listJobCategories(_request, response) {
+  try {
+    return response.json(await jobsService.listCategories());
+  } catch (error) {
+    console.error("Job categories request failed:", error);
+    return response.status(500).json({ error: "Unable to load job categories right now." });
   }
 }
 

@@ -1,5 +1,6 @@
 import { JobRepository } from "../repositories/job.repository.js";
 import { normalizeJob } from "./job-normalizer.service.js";
+import { ArthaJobSource } from "./job-sources/artha.source.js";
 import { DebugWithShubhamJobSource } from "./job-sources/debug-with-shubham.source.js";
 
 const DEFAULT_SYNC_INTERVAL_MINUTES = 60;
@@ -21,7 +22,7 @@ function logResult(result) {
 }
 
 export class JobSyncService {
-  constructor({ repository = new JobRepository(), sources = [new DebugWithShubhamJobSource()] } = {}) {
+  constructor({ repository = new JobRepository(), sources = [new DebugWithShubhamJobSource(), new ArthaJobSource()] } = {}) {
     this.repository = repository;
     this.sources = sources;
     this.runningSync = null;
@@ -45,6 +46,7 @@ export class JobSyncService {
       }
       if (job.postedAt > sameJob.postedAt) sameJob.postedAt = job.postedAt;
       sameJob.sources.push(...job.sources);
+      sameJob.categories = [...new Set([...sameJob.categories, ...job.categories])];
     }
 
     const { inserted } = await this.repository.upsertMany([...uniqueJobs.values()], seenAt);

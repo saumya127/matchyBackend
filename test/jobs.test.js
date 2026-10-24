@@ -8,6 +8,7 @@ import { User } from "../src/models/user.model.js";
 import { buildDedupeKey, cleanUrl, normalizeJob } from "../src/services/job-normalizer.service.js";
 import { JobSyncService } from "../src/services/job-sync.service.js";
 import { DebugWithShubhamJobSource } from "../src/services/job-sources/debug-with-shubham.source.js";
+import { ArthaJobSource } from "../src/services/job-sources/artha.source.js";
 
 let mongoServer;
 
@@ -54,6 +55,68 @@ function feedSource(pagesByJobType) {
   };
   return { source: new DebugWithShubhamJobSource({ fetchImpl }), requests };
 }
+
+function arthaJob(overrides = {}) {
+  return {
+    id: "artha-1",
+    title: "Software Development Engineer",
+    slug: "software-development-engineer-acme-bengaluru-1a2b3c4d",
+    company: "Acme",
+    logo: "https://cdn.example.com/acme.png",
+    url: "https://r.artha.link/redirect/2178_536501?country=IN&expires=1792863505&signature=deadbeef",
+    city: "Bengaluru",
+    state: "Karnataka",
+    country: "IN",
+    posted_date: "2026-10-21T15:00:27",
+    exp_min: 2,
+    exp_max: 4,
+    exp_unit: "years",
+    salary_min: null,
+    salary_max: null,
+    salary_currency: null,
+    salary_curr: null,
+    salary_unit: null,
+    job_type: "full-time",
+    work_mode: "onsite",
+    description: "<p><strong>The Role</strong></p><ol><li>Build APIs &amp; services</li><li>Ship weekly</li></ol>",
+    category: ["IT / Computing / Software"],
+    enriched_category: [],
+    keywords: [],
+    ...overrides,
+  };
+}
+
+function arthaSource(pagesByKeyword, options = {}) {
+  const requests = [];
+  const fetchImpl = async (_url, { body }) => {
+    const { niche_keywords: [keyword], page, limit } = JSON.parse(body);
+    requests.push(`${keyword}:${page}:${limit}`);
+    const pages = pagesByKeyword[keyword] ?? [];
+    return { ok: true, status: 200, json: async () => ({ items: pages[page - 1] ?? [], has_more: page < pages.length }) };
+  };
+  return { source: new ArthaJobSource({ fetchImpl, keywords: Object.keys(pagesByKeyword), ...options }), requests };
+}
+
+const usAttorney = arthaJob({
+  id: "artha-us",
+  title: "Litigation Attorney",
+  slug: "litigation-attorney-micro1-f70691ed",
+  company: "micro1",
+  city: null,
+  state: null,
+  country: "US",
+  exp_min: null,
+  exp_max: null,
+  exp_unit: null,
+  salary_min: 50,
+  salary_max: 100,
+  salary_currency: "USD",
+  salary_unit: "hour",
+  job_type: "contract",
+  work_mode: "remote",
+  category: [],
+  keywords: ["Legal"],
+});
 
 function fakeSource(name, batches, { failAfterBatch } = {}) {
   return {
@@ -270,6 +333,55 @@ test("the feed source pages through every job type", async () => {
   assert.equal(await Job.countDocuments({ jobType: "internship" }), 1);
 });
 
+test("the artha.link source searches every keyword, pages through results, and stores clean jobs", async () => {
+  const abapDeveloper = arthaJob({ id: "artha-abap", title: "Senior Abap Developer", slug: "senior-abap-developer-abb-bangalore-908085d0", category: [] });
+  const { source, requests } = arthaSource({
+    developer: [
+      [arthaJob()],
+      [arthaJob({ id: "artha-surat", title: "Full Stack Developer", slug: "full-stack-developer-beta-surat-d9d29603", city: "Surat, Gujarat, India", state: "Gujarat" })],
+    ],
+    engineer: [[arthaJob()]],
+    legal: [[usAttorney, abapDeveloper]],
+  });
+  const service = new JobSyncService({ sources: [source] });
+
+  const [first] = await service.sync();
+  const [second] = await service.sync();
+
+  assert.deepEqual(requests.slice(0, 4), ["developer:1:100", "developer:2:100", "engineer:1:100", "legal:1:100"]);
+  assert.deepEqual([first.received, first.inserted, first.duplicates, first.error], [5, 4, 1, null]);
+  assert.deepEqual([second.inserted, second.duplicates], [0, 5]);
+
+  const engineer = await Job.findOne({ title: "Software Development Engineer" });
+  assert.equal(engineer.applyUrl, "https://artha.link/@placerohq/jobs/software-development-engineer-acme-bengaluru-1a2b3c4d");
+  assert.equal(engineer.location, "Bengaluru, Karnataka");
+  assert.equal(engineer.experience, "2 - 4 years");
+  assert.equal(engineer.salary, undefined);
+  assert.deepEqual([engineer.jobType, engineer.workType], ["full-time", "onsite"]);
+  assert.equal(engineer.description, "The Role\n\n• Build APIs & services\n• Ship weekly");
+  assert.equal(engineer.postedAt.toISOString(), "2026-10-21T15:00:27.000Z");
+  assert.deepEqual([...engineer.categories].sort(), ["developer", "engineer"]);
+  assert.deepEqual(engineer.toPublicJSON().sources, ["artha"]);
+
+  assert.equal((await Job.findOne({ title: "Full Stack Developer" })).location, "Surat, Gujarat, India");
+
+  const attorney = await Job.findOne({ title: "Litigation Attorney" });
+  assert.deepEqual([attorney.location, attorney.salary, attorney.jobType, attorney.workType], ["United States", "USD 50-100 per hour", "contract", "remote"]);
+  assert.deepEqual([...attorney.categories], ["legal"]);
+
+  // The legal search returned it, but nothing about the job mentions legal work.
+  assert.deepEqual([...(await Job.findOne({ title: "Senior Abap Developer" })).categories], ["developer"]);
+});
+
+test("ARTHA_COUNTRIES keeps only jobs from the listed countries", async () => {
+  const { source } = arthaSource({ legal: [[usAttorney, arthaJob({ title: "Corporate Legal Counsel", slug: "corporate-legal-counsel-acme-mumbai-77aa11bb" })]] }, { countries: ["in"] });
+
+  const [result] = await new JobSyncService({ sources: [source] }).sync();
+
+  assert.deepEqual([result.received, result.inserted], [1, 1]);
+  assert.deepEqual((await Job.find()).map((job) => job.title), ["Corporate Legal Counsel"]);
+});
+
 test("the database refuses a second job with the same dedupe key", async () => {
   const job = { dedupeKey: "url:acme.com/jobs/12345", title: "SDE", postedAt: new Date(), lastSeenAt: new Date() };
   await Job.create(job);
@@ -280,6 +392,7 @@ test("jobs API requires a signed-in user", async () => {
   await withServer(async (baseUrl) => {
     assert.equal((await fetch(`${baseUrl}/api/jobs`)).status, 401);
     assert.equal((await fetch(`${baseUrl}/api/jobs/sync`, { method: "POST" })).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/jobs/categories`)).status, 401);
   });
 });
 
@@ -306,7 +419,7 @@ test("GET /api/jobs lists saved jobs newest first with paging and filters", asyn
     assert.deepEqual(firstPage.body.jobs.map((job) => job.title), ["SDE Intern", "Frontend Engineer"]);
     assert.deepEqual([firstPage.body.page, firstPage.body.limit, firstPage.body.total, firstPage.body.hasNextPage], [1, 2, 4, true]);
     assert.deepEqual(Object.keys(firstPage.body.jobs[0]).sort(), [
-      "applyUrl", "company", "companyLogo", "createdAt", "description", "experience", "id", "jobType",
+      "applyUrl", "categories", "company", "companyLogo", "createdAt", "description", "experience", "id", "jobType",
       "location", "postedAt", "salary", "sources", "title", "workType",
     ]);
 
@@ -323,5 +436,32 @@ test("GET /api/jobs lists saved jobs newest first with paging and filters", asyn
     assert.equal((await get("?page=0")).body.page, 1);
     assert.equal((await get("?page=-1")).status, 400);
     assert.equal((await get("?limit=-5")).body.limit, 1);
+  });
+});
+
+test("jobs can be filtered by category, and the categories list comes from saved jobs", async () => {
+  const service = new JobSyncService({ sources: [] });
+  await service.ingest("artha", [
+    { externalId: "a", title: "Backend Developer", applyUrl: "https://acme.com/jobs/11111", categories: ["developer", "engineer"], postedAt: "2026-10-01T00:00:00Z" },
+    { externalId: "b", title: "Corporate Counsel", applyUrl: "https://acme.com/jobs/22222", categories: ["legal"], postedAt: "2026-10-02T00:00:00Z" },
+    { externalId: "c", title: "Frontend Developer", applyUrl: "https://acme.com/jobs/33333", categories: ["Developer "], postedAt: "2026-10-03T00:00:00Z" },
+  ]);
+  await service.ingest("whatsapp", [{ externalId: "msg-1", title: "Data Analyst", company: "Beta" }]);
+  // A second source adds its categories to a job that is already saved.
+  await service.ingest("debugwithshubham", [{ externalId: "feed-1", title: "Corporate Counsel", applyUrl: "https://acme.com/jobs/22222", categories: ["compliance"] }]);
+
+  await withServer(async (baseUrl) => {
+    const headers = { authorization: `Bearer ${await registerUser(baseUrl)}` };
+    const get = async (path) => (await fetch(`${baseUrl}${path}`, { headers })).json();
+
+    assert.deepEqual((await get("/api/jobs/categories")).categories, [
+      { value: "developer", count: 2 },
+      { value: "compliance", count: 1 },
+      { value: "engineer", count: 1 },
+      { value: "legal", count: 1 },
+    ]);
+    assert.deepEqual((await get("/api/jobs?category=Developer")).jobs.map((job) => job.title), ["Frontend Developer", "Backend Developer"]);
+    assert.deepEqual((await get("/api/jobs?category=compliance")).jobs.map((job) => [job.title, job.categories.sort()]), [["Corporate Counsel", ["compliance", "legal"]]]);
+    assert.equal((await get("/api/jobs?category=nursing")).total, 0);
   });
 });

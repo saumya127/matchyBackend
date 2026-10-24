@@ -13,19 +13,29 @@ export class JobRepository {
     return Job.countDocuments(filter);
   }
 
-  // One upsert per dedupeKey: the first version of a job is kept, while postedAt, lastSeenAt and sources keep up to date.
+  // Every stored category with how many jobs have it, most common first.
+  async listCategories() {
+    const rows = await Job.aggregate([
+      { $unwind: "$categories" },
+      { $group: { _id: "$categories", count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } },
+    ]);
+    return rows.map((row) => ({ value: row._id, count: row.count }));
+  }
+
+  // One upsert per dedupeKey: the first version of a job is kept, while postedAt, lastSeenAt, sources and categories keep up to date.
   async upsertMany(jobs, seenAt = new Date()) {
     if (!jobs.length) return { inserted: 0, existing: 0 };
 
     const result = await Job.bulkWrite(
-      jobs.map(({ dedupeKey, postedAt, sources, ...fields }) => ({
+      jobs.map(({ dedupeKey, postedAt, sources, categories, ...fields }) => ({
         updateOne: {
           filter: { dedupeKey },
           update: {
             $setOnInsert: withoutEmptyValues(fields),
             $max: { postedAt },
             $set: { lastSeenAt: seenAt },
-            $addToSet: { sources: { $each: sources } },
+            $addToSet: { sources: { $each: sources }, categories: { $each: categories } },
           },
           upsert: true,
         },

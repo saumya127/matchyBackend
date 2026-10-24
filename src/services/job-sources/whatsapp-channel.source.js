@@ -5,9 +5,9 @@ import makeWASocket, {
   isJidNewsletter,
   normalizeMessageContent,
   toNumber,
-  useMultiFileAuthState,
 } from "baileys";
 import QRCode from "qrcode";
+import { clearMongoAuthState, useMongoAuthState } from "../whatsapp-auth-state.service.js";
 
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 10_000, 30_000, 60_000];
 // Only fresh posts become jobs, so a reconnect cannot flood the list with old posts.
@@ -69,8 +69,7 @@ export function toChannelPost(message) {
 }
 
 export class WhatsAppChannelSource {
-  constructor({ authDir, channels, pairingNumber, onPost, onFatal, log = console }) {
-    this.authDir = authDir;
+  constructor({ channels, pairingNumber, onPost, onFatal, log = console }) {
     this.channels = channels;
     this.pairingNumber = pairingNumber ? String(pairingNumber).replace(/\D/g, "") : null;
     this.onPost = onPost;
@@ -98,7 +97,7 @@ export class WhatsAppChannelSource {
   }
 
   async connect() {
-    const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    const { state, saveCreds } = await useMongoAuthState();
     if (!this.version) this.version = (await fetchLatestBaileysVersion()).version;
 
     const socket = makeWASocket({
@@ -157,7 +156,9 @@ export class WhatsAppChannelSource {
     if (this.stopped) return;
     const statusCode = lastDisconnect?.error?.output?.statusCode;
     if (statusCode === DisconnectReason.loggedOut) {
-      this.onFatal(`WhatsApp logged this device out. Delete the folder ${this.authDir} and run "npm run whatsapp" again to link it.`);
+      clearMongoAuthState()
+        .then(() => this.onFatal("WhatsApp logged this device out, so the saved login was removed. Restart the listener to link it again."))
+        .catch((error) => this.onFatal(`WhatsApp logged this device out, and the saved login could not be removed: ${error.message}`));
       return;
     }
     if (statusCode === DisconnectReason.connectionReplaced) {

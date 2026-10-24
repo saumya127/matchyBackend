@@ -25,6 +25,10 @@ See [LLM-BYOK.md](LLM-BYOK.md) for a simple explanation of the user-provided
 LLM key flow and every LLM route.
 See [RESUME-UPLOADTHING-README.md](RESUME-UPLOADTHING-README.md) for the resume
 catalog and UploadThing storage flow.
+See [JOBS-README.md](JOBS-README.md) for how jobs are collected from sources,
+saved without duplicates, and listed.
+See [WHATSAPP-README.md](WHATSAPP-README.md) for reading job posts from WhatsApp
+channels with `npm run whatsapp`.
 
 Resume previews are compiled on the backend with Tectonic:
 
@@ -45,3 +49,14 @@ Authenticated users can manage one encrypted API key per supported provider:
 Supported providers are `openai`, `anthropic`, `google`, and `xai`. All routes
 require the user's access token. API keys are encrypted at rest and are never
 included in the user public response.
+
+## Jobs
+
+Jobs are collected from sources into the `jobs` collection and served from MongoDB:
+
+- `GET /api/jobs?page=1&limit=10&jobType=internship&source=debugwithshubham` lists saved jobs, newest first.
+- `POST /api/jobs/sync` fetches every source now and returns how many jobs were new or duplicates.
+
+The backend syncs once when it starts and then every `JOB_SYNC_INTERVAL_MINUTES`
+(default 60, `0` turns automatic syncing off). Both routes require the user's
+access token.

@@ -10,6 +10,7 @@ import authRoutes from "./routes/auth.routes.js";
 import llmRoutes from "./routes/llm.routes.js";
 import resumeRoutes from "./routes/resume.routes.js";
 import jobsRoutes from "./routes/jobs.routes.js";
+import { jobSyncService } from "./services/job-sync.service.js";
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -36,7 +37,9 @@ app.use("/api/jobs", jobsRoutes);
 
 export async function startServer() {
   await connectDatabase();
-  return app.listen(port, () => console.log(`Backend listening on port ${port}`));
+  const server = app.listen(port, () => console.log(`Backend listening on port ${port}`));
+  jobSyncService.start();
+  return server;
 }
 
 export default app;

@@ -2,6 +2,8 @@ import { decryptApiKey } from "./llm-credentials.service.js";
 import { getLlmProvider } from "../config/llm.js";
 import { LLM_SYSTEM_PROMPT } from "../config/constants.js";
 
+const REQUEST_TIMEOUT_MS = 120_000;
+
 function validateMessages(messages) {
   if (!Array.isArray(messages) || messages.length === 0) {
     throw new Error("At least one LLM message is required.");
@@ -34,10 +36,12 @@ export class GenericLlmClient {
       ...normalizedMessages,
     ];
     const request = this.buildRequest(injectedMessages);
-    const response = await fetch(request.url, request.options);
-    const body = await response.json();
+    const response = await fetch(request.url, { ...request.options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(body.error?.message || body.error?.[0]?.message || "The LLM provider rejected the request.");
+      const error = new Error(body.error?.message || body.error?.[0]?.message || "The LLM provider rejected the request.");
+      error.statusCode = response.status;
+      throw error;
     }
     return { provider: this.provider.id, model: this.model, content: extractContent(this.provider.id, body), raw: body };
   }
